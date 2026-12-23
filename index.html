@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BotArena — Deterministic Delivery Duels</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a2e; --panel2:#0f1626; --line:#24314f;
+    --text:#e8eefc; --muted:#93a4c4; --cyan:#22d3ee; --coral:#fb7185;
+    --amber:#fbbf24; --green:#34d399; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-system,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+  h1{font-size:24px;margin:0;letter-spacing:.5px}
+  h1 .accent{color:var(--cyan)}
+  .subtitle{color:var(--muted);font-size:13px;margin-top:2px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap}
+  .badge{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--muted)}
+  .badge b{color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .badge.ok b{color:var(--green)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+  @media(max-width:980px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+  canvas#arena{width:100%;height:auto;display:block;border-radius:10px;background:#0a0f1e}
+  .replaybar{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .replaybar input[type=range]{flex:1;min-width:140px;accent-color:var(--cyan)}
+  button{background:#1b2745;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-size:13px;cursor:pointer;font-weight:600}
+  button:hover{border-color:var(--cyan)}
+  button.primary{background:var(--cyan);color:#06202a;border-color:var(--cyan)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  select,input[type=number],input[type=text]{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .stack{display:flex;flex-direction:column;gap:14px}
+  .modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .modes button.active{background:var(--cyan);color:#06202a;border-color:var(--cyan)}
+  .botcard{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--panel2)}
+  .bothead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .botname{font-weight:800;font-size:15px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+  .profit{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;font-size:17px}
+  .botstats{color:var(--muted);font-size:12px;margin-bottom:10px}
+  .slider{display:grid;grid-template-columns:118px 1fr 34px;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin:6px 0}
+  .slider input{accent-color:var(--amber);width:100%}
+  .slider output{text-align:right;color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .auction-bid{display:grid;grid-template-columns:86px 1fr 64px;gap:8px;align-items:center;font-size:12px;margin:6px 0}
+  .bar{height:10px;background:#1b2745;border-radius:5px;overflow:hidden}
+  .bar i{display:block;height:100%}
+  #eventLog{height:230px;overflow-y:auto;font-size:12px;line-height:1.5}
+  #eventLog .ev{padding:5px 7px;border-radius:7px;cursor:pointer;color:var(--muted)}
+  #eventLog .ev:hover{background:#1b2745;color:var(--text)}
+  #eventLog .ev b{color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600}
+  #eventLog .ev.win{color:var(--green)} #eventLog .ev.auction{color:var(--amber)}
+  canvas#chart{width:100%;height:auto;display:block}
+  .bracket{font-size:13px;line-height:1.9}
+  .bracket .match{border:1px solid var(--line);border-radius:9px;padding:7px 10px;margin:6px 0;background:var(--panel2)}
+  .bracket .winner{color:var(--green);font-weight:800}
+  .banner{display:none;margin-top:12px;padding:12px;border-radius:11px;background:#12312a;border:1px solid var(--green);font-weight:700;text-align:center}
+  .note{color:var(--muted);font-size:12px;line-height:1.55}
+  .kbd{font-family:ui-monospace,Menlo,Consolas,monospace;background:#1b2745;border-radius:5px;padding:1px 6px}
+  label{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>BOT<span class="accent">ARENA</span></h1>
+    <div class="subtitle">Autonomous bots bid for delivery orders. Lowest bid wins the job — profit decides the duel. Every match replays bit-for-bit from its seed.</div>
+  </div>
+  <div class="badges">
+    <span class="badge">SEED <b id="seedBadge">—</b></span>
+    <span class="badge">EVENT HASH <b id="hashBadge">—</b></span>
+    <span class="badge ok" id="verifyBadge" style="display:none">DETERMINISM <b>✓ VERIFIED</b></span>
+    <span class="badge">STATUS <b id="statusBadge">READY</b></span>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <canvas id="arena" width="1040" height="680"></canvas>
+    <div class="banner" id="banner"></div>
+    <div class="replaybar">
+      <button id="playBtn" class="primary">▶ Play</button>
+      <button id="restartBtn">↺ Replay from start</button>
+      <input type="range" id="scrub" min="0" max="900" value="0" step="1" aria-label="Replay timeline">
+      <span class="note" id="timeLabel">0.0s / 90s</span>
+      <select id="speedSel" aria-label="Playback speed">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+    </div>
+    <p class="note">Deterministic replay: the simulation uses a seeded RNG only — no wall-clock, no <span class="kbd">Math.random</span> in the engine.
+    Scrub the timeline or click any event in the log to jump back; re-simulating from the seed always lands on the identical state and event hash.</p>
+  </section>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>Match Setup</h2>
+      <div class="modes" style="margin-bottom:10px">
+        <button id="modeDuel" class="active">⚔ Duel · 2 Bots</button>
+        <button id="modeTourney">🏆 Tournament · 8 Bots</button>
+      </div>
+      <div class="row">
+        <label>Seed <input type="number" id="seedInput" value="20261223" style="width:118px"></label>
+        <button id="randomSeedBtn">🎲 Random</button>
+        <label>Length
+          <select id="durationSel">
+            <option value="600">60s</option>
+            <option value="900" selected>90s</option>
+            <option value="1200">120s</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="startBtn" class="primary">Start Match</button>
+        <button id="verifyBtn">Verify Determinism</button>
+        <button id="soundBtn">🔇 Sound Off</button>
+      </div>
+      <p class="note" id="setupNote">Strategy sliders apply to the next match. Aggression = bid lower to win more jobs. Speed = faster motor, pricier energy. Risk = wilder bids + deadline boosts.</p>
+    </section>
+
+    <section class="card" id="botsCard">
+      <h2>Bot Strategy Lab</h2>
+      <div id="botPanels"></div>
+      <div class="row">
+        <button id="monteBtn">Test Strategy ×24 Seeds</button>
+        <span class="note" id="monteResult"></span>
+      </div>
+    </section>
+
+    <section class="card" id="bracketCard" style="display:none">
+      <h2>Tournament Bracket</h2>
+      <div class="bracket" id="bracket"></div>
+    </section>
+
+    <section class="card">
+      <h2>Last Auction</h2>
+      <div id="auctionBox" class="note">No auction yet — start a match and watch the bots undercut each other.</div>
+    </section>
+
+    <section class="card">
+      <h2>Profit Race</h2>
+      <canvas id="chart" width="640" height="240"></canvas>
+    </section>
+
+    <section class="card">
+      <h2>Event Log <span style="text-transform:none;letter-spacing:0">(click to time-travel)</span></h2>
+      <div id="eventLog"></div>
+    </section>
+  </aside>
+</main>
+
+<script id="core">
+"use strict";
+/* ================= BotArena deterministic core =================
+   Pure simulation: seeded RNG only, no wall-clock, no unseeded randomness.
+   Same seed + same bot params => identical events, hash, result. */
+const BotArenaCore = (() => {
+  const W = 26, H = 17;               // city grid (tiles)
+  const TICK_MS = 100;                // 10 ticks per sim-second
+  const isRoad = (x, y) => x % 5 === 0 || y % 4 === 0;
+  const ROAD_TILES = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isRoad(x, y)) ROAD_TILES.push({x, y});
+  const key = (x, y) => x + "," + y;
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // BFS shortest path on roads; fixed neighbor order => deterministic ties.
+  function findPath(start, goal) {
+    if (start.x === goal.x && start.y === goal.y) return [];
+    const prev = new Map([[key(start.x, start.y), null]]);
+    const queue = [start];
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const [dx, dy] of dirs) {
+        const nx = cur.x + dx, ny = cur.y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H || !isRoad(nx, ny)) continue;
+        const k = key(nx, ny);
+        if (prev.has(k)) continue;
+        prev.set(k, cur);
+        if (nx === goal.x && ny === goal.y) {
+          const path = [];
+          let node = {x: nx, y: ny};
+          while (node && !(node.x === start.x && node.y === start.y)) { path.unshift(node); node = prev.get(key(node.x, node.y)); }
+          return path;
+        }
+        queue.push({x: nx, y: ny});
+      }
+    }
+    return [];
+  }
+  const pathDist = (a, b) => findPath(a, b).length;
+
+  const STARTS = [{x:0,y:8},{x:25,y:8},{x:0,y:0},{x:25,y:16},{x:25,y:0},{x:0,y:16},{x:10,y:0},{x:15,y:16}];
+
+  function createMatch(config) {
+    const rng = mulberry32(config.seed);
+    const bots = config.bots.map((b, i) => ({
+      idx: i, name: b.name, color: b.color,
+      aggression: b.aggression, speed: b.speed, risk: b.risk,
+      x: STARTS[i % STARTS.length].x, y: STARTS[i % STARTS.length].y,
+      tile: {...STARTS[i % STARTS.length]},
+      path: [], phase: "idle", order: null, queue: [],
+      profit: 0, delivered: 0, won: 0, energySpent: 0, boosting: false,
+      lastBid: null
+    }));
+    return {
+      seed: config.seed, durationTicks: config.durationTicks || 900,
+      tick: 0, rng, bots, orders: [], pending: [], events: [],
+      nextOrderId: 1, nextSpawnTick: 20, finished: false, winner: null,
+      history: bots.map(() => [0]), lastAuction: null
+    };
+  }
+
+  function emit(state, type, text, extra) {
+    const ev = Object.assign({tick: state.tick, type, text}, extra || {});
+    state.events.push(ev);
+    return ev;
+  }
+
+  function botSpeed(bot) { return 0.17 + (bot.speed / 100) * 0.20; }        // tiles per tick
+  function energyPerTile(bot) { return 0.22 + (bot.speed / 100) * 0.72; }  // $ per tile
+
+  function estimateRoute(bot, order) {
+    // Where will the bot be free? End of current job + queued jobs.
+    let from = bot.tile, queuedDist = bot.path.length;
+    if (bot.order) {
+      from = bot.phase === "pickup" ? bot.order.dropoff : bot.order.dropoff;
+      if (bot.phase === "pickup") queuedDist += pathDist(bot.order.pickup, bot.order.dropoff);
+    }
+    for (const q of bot.queue) { queuedDist += pathDist(from, q.pickup) + pathDist(q.pickup, q.dropoff); from = q.dropoff; }
+    const toPickup = pathDist(from, order.pickup);
+    const haul = pathDist(order.pickup, order.dropoff);
+    return {dist: toPickup + haul, haul, etaTicks: (queuedDist + toPickup + haul) / botSpeed(bot)};
+  }
+
+  function computeBid(state, bot, order) {
+    const est = estimateRoute(bot, order);
+    const cost = est.dist * energyPerTile(bot);
+    // Aggressive bots shave margin to win; cautious bots charge for profit.
+    let bid = cost * (1.85 - (bot.aggression / 100) * 0.38);
+    // Risk adds seeded jitter: gamblers sometimes slash, sometimes overreach.
+    bid *= 1 + (state.rng() - 0.5) * (bot.risk / 100) * 0.38;
+    // Urgent orders tempt risk-takers to discount for the thrill of the deadline.
+    if (order.urgent) bid *= 1 - (bot.risk / 100) * 0.12;
+    // Sensible bots charge a premium when the job looks late, queued, or
+    // unlikely to finish before the final whistle. Gamblers shrug it off.
+    const caution = 1 - (bot.risk / 100) * 0.75;
+    const slack = Math.max(1, order.deadline - state.tick);
+    if (est.etaTicks > slack) bid *= 1 + Math.min(0.9, (est.etaTicks - slack) / slack) * caution;
+    if (bot.queue.length) bid *= 1 + 0.22 * bot.queue.length * caution;
+    const remaining = state.durationTicks - state.tick;
+    if (est.etaTicks > remaining) bid *= 1 + Math.min(1.2, (est.etaTicks - remaining) / Math.max(1, remaining)) * caution;
+    bid = Math.min(bid, order.budget * 0.99);
+    bid = Math.max(bid, cost * 0.95); // floor near energy cost
+    return {bid: Math.round(bid * 100) / 100, est};
+  }
+
+  function runAuction(state, order) {
+    const bids = state.bots.map(bot => {
+      const full = bot.queue.length >= 2;
+      const {bid} = computeBid(state, bot, order);
+      bot.lastBid = full ? null : bid;
+      return {bot: bot.idx, bid: full ? null : bid};
+    });
+    const eligible = bids.filter(b => b.bid !== null);
+    if (!eligible.length) { state.pending.push(order); order.status = "pending"; return; }
+    eligible.sort((a, b) => a.bid - b.bid || a.bot - b.bot);
+    const win = eligible[0];
+    const bot = state.bots[win.bot];
+    order.status = "assigned"; order.assignedTo = win.bot; order.winningBid = win.bid;
+    order.bids = bids;
+    bot.won++;
+    state.lastAuction = {tick: state.tick, orderId: order.id, budget: order.budget, bids, winner: win.bot};
+    emit(state, "auction",
+      `Order #${order.id} auction: ${bids.map(b => state.bots[b.bot].name + " " + (b.bid === null ? "PASS" : "$" + b.bid.toFixed(2))).join(" vs ")} → ${bot.name} wins at $${win.bid.toFixed(2)} (budget $${order.budget})`,
+      {bot: win.bot, orderId: order.id, amount: win.bid});
+    if (bot.phase === "idle") startJob(state, bot, order); else bot.queue.push(order);
+  }
+
+  function startJob(state, bot, order) {
+    bot.order = order; bot.phase = "pickup";
+    bot.path = findPath(bot.tile, order.pickup);
+    if (!bot.path.length) arrivePickup(state, bot);
+  }
+  function arrivePickup(state, bot) {
+    const order = bot.order;
+    order.status = "carrying"; bot.phase = "dropoff";
+    bot.path = findPath(bot.tile, order.dropoff);
+    emit(state, "pickup", `${bot.name} picked up order #${order.id}`, {bot: bot.idx, orderId: order.id});
+    if (!bot.path.length) arriveDropoff(state, bot);
+  }
+  function arriveDropoff(state, bot) {
+    const order = bot.order;
+    const lateTicks = Math.max(0, state.tick - order.deadline);
+    const penalty = Math.min(order.winningBid * 0.45, lateTicks * 0.08);
+    const net = order.winningBid - penalty;
+    bot.profit += net; bot.delivered++;
+    order.status = "delivered";
+    emit(state, lateTicks ? "late" : "delivered",
+      `${bot.name} delivered #${order.id} +$${net.toFixed(2)}${lateTicks ? ` (late ${lateTicks} ticks, −$${penalty.toFixed(2)})` : ""}`,
+      {bot: bot.idx, orderId: order.id, amount: net});
+    bot.order = null; bot.phase = "idle"; bot.boosting = false;
+    if (bot.queue.length) startJob(state, bot, bot.queue.shift());
+  }
+
+  function spawnOrder(state) {
+    const rng = state.rng;
+    let pickup, dropoff, haul = 0, guard = 0;
+    do {
+      pickup = ROAD_TILES[Math.floor(rng() * ROAD_TILES.length)];
+      dropoff = ROAD_TILES[Math.floor(rng() * ROAD_TILES.length)];
+      haul = pathDist(pickup, dropoff);
+    } while ((haul < 9 || haul > 34) && ++guard < 40);
+    const urgent = rng() < 0.22;
+    const budget = Math.round(haul * 2.6 + 16 + rng() * 30 + (urgent ? 20 : 0));
+    const order = {
+      id: state.nextOrderId++, pickup, dropoff, budget, urgent,
+      spawnTick: state.tick,
+      deadline: state.tick + Math.round(haul * (urgent ? 3.0 : 4.4)) + 100,
+      status: "new", assignedTo: null, winningBid: null, bids: null
+    };
+    state.orders.push(order);
+    emit(state, "spawn", `Order #${order.id} posted${urgent ? " ⚡URGENT" : ""} — budget $${budget}, haul ${haul} tiles`, {orderId: order.id});
+    runAuction(state, order);
+    state.nextSpawnTick = state.tick + 34 + Math.floor(rng() * 42);
+  }
+
+  function moveBot(state, bot) {
+    if (bot.phase === "idle" || !bot.path.length) return;
+    // Risk-takers burn extra energy boosting when a deadline looms.
+    bot.boosting = false;
+    if (bot.order && bot.risk >= 68) {
+      const slack = bot.order.deadline - state.tick;
+      const remaining = bot.path.length + (bot.phase === "pickup" ? pathDist(bot.order.pickup, bot.order.dropoff) : 0);
+      if (slack < remaining / botSpeed(bot) * 1.0) bot.boosting = true;
+    }
+    let budget = botSpeed(bot) * (bot.boosting ? 1.55 : 1);
+    while (budget > 0 && bot.path.length) {
+      const target = bot.path[0];
+      const dx = target.x - bot.x, dy = target.y - bot.y;
+      const dist = Math.hypot(dx, dy);
+      const step = Math.min(budget, dist);
+      if (dist > 0) { bot.x += (dx / dist) * step; bot.y += (dy / dist) * step; }
+      const energy = step * energyPerTile(bot) * (bot.boosting ? 1.8 : 1);
+      bot.profit -= energy; bot.energySpent += energy;
+      budget -= step;
+      if (step >= dist - 1e-9) { bot.tile = {...target}; bot.x = target.x; bot.y = target.y; bot.path.shift(); }
+      else break;
+    }
+    if (!bot.path.length && bot.order) {
+      if (bot.phase === "pickup") arrivePickup(state, bot);
+      else if (bot.phase === "dropoff") arriveDropoff(state, bot);
+    }
+  }
+
+  function stepMatch(state) {
+    if (state.finished) return [];
+    const before = state.events.length;
+    state.tick++;
+    if (state.tick >= state.nextSpawnTick && state.tick < state.durationTicks - 60) spawnOrder(state);
+    if (state.pending.length) {
+      const still = [];
+      for (const order of state.pending) {
+        if (state.bots.some(b => b.queue.length < 2)) runAuction(state, order);
+        else still.push(order);
+      }
+      state.pending = still;
+    }
+    for (const bot of state.bots) moveBot(state, bot);
+    if (state.tick % 5 === 0) state.bots.forEach((b, i) => state.history[i].push(Math.round(b.profit * 100) / 100));
+    if (state.tick >= state.durationTicks) {
+      state.finished = true;
+      const ranked = [...state.bots].sort((a, b) => b.profit - a.profit || a.idx - b.idx);
+      state.winner = ranked[0].idx;
+      emit(state, "end",
+        `Match over — ${ranked[0].name} wins with $${ranked[0].profit.toFixed(2)} profit (${state.bots.map(b => b.name + " $" + b.profit.toFixed(2)).join(" · ")})`,
+        {bot: ranked[0].idx});
+    }
+    return state.events.slice(before);
+  }
+
+  function hashState(state) {
+    const payload = JSON.stringify(state.events) + "|" +
+      state.bots.map(b => b.profit.toFixed(4) + "/" + b.delivered + "/" + b.won).join(",");
+    let h = 0x811c9dc5;
+    for (let i = 0; i < payload.length; i++) { h ^= payload.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return ("0000000" + (h >>> 0).toString(16)).slice(-8);
+  }
+
+  function runMatch(config) {
+    const state = createMatch(config);
+    while (!state.finished) stepMatch(state);
+    return {state, events: state.events, hash: hashState(state), winner: state.winner};
+  }
+
+  // Re-simulate from the seed to an exact tick — the heart of replay/scrub.
+  function simulateTo(config, targetTick) {
+    const state = createMatch(config);
+    while (state.tick < Math.min(targetTick, state.durationTicks) && !state.finished) stepMatch(state);
+    return state;
+  }
+
+  return {W, H, TICK_MS, isRoad, findPath, mulberry32, createMatch, stepMatch, runMatch, simulateTo, hashState};
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = BotArenaCore;
+</script>
+
+<script>
+"use strict";
+const C = BotArenaCore;
+const TILE = 40;
+const $ = id => document.getElementById(id);
+const PRESETS = {
+  balanced: {label:"Balanced", aggression:50, speed:55, risk:40},
+  shark:    {label:"Shark (undercutter)", aggression:88, speed:60, risk:55},
+  turtle:   {label:"Turtle (margin keeper)", aggression:18, speed:35, risk:15},
+  gambler:  {label:"Gambler", aggression:65, speed:80, risk:92},
+  courier:  {label:"Speed Courier", aggression:45, speed:95, risk:60}
+};
+const TOURNEY_BOTS = [
+  {name:"VOLT",   color:"#22d3ee", aggression:70, speed:75, risk:50},
+  {name:"SHARK",  color:"#fb7185", aggression:92, speed:58, risk:60},
+  {name:"TURTLE", color:"#34d399", aggression:15, speed:38, risk:12},
+  {name:"DICE",   color:"#fbbf24", aggression:62, speed:82, risk:95},
+  {name:"ORBIT",  color:"#a78bfa", aggression:50, speed:55, risk:40},
+  {name:"PIXL",   color:"#f472b6", aggression:80, speed:88, risk:70},
+  {name:"BRICK",  color:"#94a3b8", aggression:30, speed:45, risk:25},
+  {name:"COMET",  color:"#fb923c", aggression:55, speed:98, risk:65}
+];
+let duelBots = [
+  {name:"VOLT", color:"#22d3ee", ...PRESETS.balanced},
+  {name:"SHARK", color:"#fb7185", ...PRESETS.shark}
+];
+let mode = "duel";
+let config = null, state = null, playing = false, speedMult = 1, acc = 0, lastTs = null;
+let endHandled = false, soundOn = false, audioCtx = null;
+let floaters = [];
+let tourney = null; // {rounds:[[match,...]], round, index, baseSeed}
+
+function botPanels() {
+  $("botPanels").innerHTML = duelBots.map((b, i) => `
+    <div class="botcard">
+      <div class="bothead">
+        <span class="botname"><span class="dot" style="background:${b.color}"></span>${b.name}</span>
+        <span class="profit" id="profit${i}" style="color:${b.color}">$0.00</span>
+      </div>
+      <div class="botstats" id="stats${i}">Won 0 auctions · Delivered 0 · Energy $0.00</div>
+      <div class="row" style="margin-bottom:6px">
+        <select data-preset="${i}">${Object.entries(PRESETS).map(([k,p]) =>
+          `<option value="${k}" ${b.aggression===p.aggression&&b.speed===p.speed&&b.risk===p.risk?"selected":""}>${p.label}</option>`).join("")}
+        </select>
+      </div>
+      ${[["aggression","Bid aggression"],["speed","Motor speed"],["risk","Risk appetite"]].map(([k,label]) => `
+        <div class="slider"><span>${label}</span>
+          <input type="range" min="0" max="100" value="${b[k]}" data-bot="${i}" data-key="${k}">
+          <output id="out${i}-${k}">${b[k]}</output>
+        </div>`).join("")}
+    </div>`).join("");
+  document.querySelectorAll("[data-bot]").forEach(el => el.addEventListener("input", () => {
+    duelBots[+el.dataset.bot][el.dataset.key] = +el.value;
+    $("out" + el.dataset.bot + "-" + el.dataset.key).textContent = el.value;
+  }));
+  document.querySelectorAll("[data-preset]").forEach(el => el.addEventListener("change", () => {
+    Object.assign(duelBots[+el.dataset.preset], PRESETS[el.value]);
+    botPanels();
+  }));
+}
+
+function beep(freq, dur) {
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.type = "triangle";
+    g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* audio optional */ }
+}
+
+function currentConfig(bots, seed, durationTicks) {
+  return {seed, durationTicks, bots: bots.map(b => ({name:b.name, color:b.color, aggression:b.aggression, speed:b.speed, risk:b.risk}))};
+}
+
+function loadMatch(cfg, autoplay) {
+  config = cfg;
+  state = C.createMatch(cfg);
+  endHandled = false; floaters = [];
+  $("seedBadge").textContent = cfg.seed;
+  $("hashBadge").textContent = "…";
+  $("verifyBadge").style.display = "none";
+  $("scrub").max = cfg.durationTicks;
+  $("scrub").value = 0;
+  $("scrub").disabled = mode === "tourney";
+  $("banner").style.display = "none";
+  $("eventLog").innerHTML = "";
+  $("auctionBox").innerHTML = "Auction floor open — first order incoming…";
+  playing = !!autoplay;
+  updatePlayBtn(); render(); updatePanels([]);
+}
+
+function startDuel() {
+  const seed = parseInt($("seedInput").value, 10) || 1;
+  loadMatch(currentConfig(duelBots, seed, +$("durationSel").value), true);
+  $("statusBadge").textContent = "DUEL LIVE";
+}
+
+function startTourney() {
+  const baseSeed = parseInt($("seedInput").value, 10) || 1;
+  const qf = [];
+  for (let i = 0; i < 8; i += 2) qf.push({a: TOURNEY_BOTS[i], b: TOURNEY_BOTS[i+1], winner: null, score: ""});
+  tourney = {baseSeed, rounds: [qf, [{},{ }], [{}]], round: 0, index: 0, matchNo: 0};
+  renderBracket();
+  playTourneyMatch();
+}
+
+function playTourneyMatch() {
+  const m = tourney.rounds[tourney.round][tourney.index];
+  const seed = tourney.baseSeed + tourney.matchNo * 101;
+  $("statusBadge").textContent = ["QUARTERFINAL","SEMIFINAL","FINAL"][tourney.round] + " " + (tourney.index + 1);
+  loadMatch(currentConfig([m.a, m.b], seed, 450), true);
+}
+
+function onMatchEnd() {
+  if (endHandled) return;
+  endHandled = true; playing = false; updatePlayBtn();
+  const hash = C.hashState(state);
+  $("hashBadge").textContent = hash;
+  const winner = state.bots[state.winner];
+  if (mode === "tourney" && tourney) {
+    const m = tourney.rounds[tourney.round][tourney.index];
+    m.winner = tourney.rounds[tourney.round][tourney.index][state.winner === 0 ? "a" : "b"];
+    m.score = state.bots.map(b => "$" + b.profit.toFixed(2)).join(" – ");
+    renderBracket();
+    const isFinal = tourney.round === 2;
+    showBanner(isFinal
+      ? `🏆 ${winner.name} is the BotArena Champion! Final hash ${hash}`
+      : `${winner.name} advances! Next match starting…`);
+    if (!isFinal) {
+      setTimeout(() => {
+        tourney.matchNo++; tourney.index++;
+        if (tourney.index >= tourney.rounds[tourney.round].length) {
+          const winners = tourney.rounds[tourney.round].map(x => x.winner);
+          tourney.round++; tourney.index = 0;
+          const next = [];
+          for (let i = 0; i < winners.length; i += 2) next.push({a: winners[i], b: winners[i+1], winner: null, score: ""});
+          tourney.rounds[tourney.round] = next;
+          renderBracket();
+        }
+        playTourneyMatch();
+      }, 2200);
+    } else {
+      $("statusBadge").textContent = "CHAMPION CROWNED";
+    }
+  } else {
+    $("statusBadge").textContent = "MATCH OVER";
+    showBanner(`🏆 ${winner.name} wins the duel with $${winner.profit.toFixed(2)} profit · event hash ${hash} · hit ↺ to replay it identically`);
+  }
+  beep(880, 0.25); setTimeout(() => beep(1174, 0.3), 160);
+}
+
+function showBanner(text) { const b = $("banner"); b.textContent = text; b.style.display = "block"; }
+
+function renderBracket() {
+  if (!tourney) return;
+  const names = ["Quarterfinals", "Semifinals", "Final"];
+  $("bracket").innerHTML = tourney.rounds.map((round, r) => `
+    <div class="note" style="margin-top:8px"><b>${names[r]}</b></div>
+    ${round.map(m => `<div class="match">
+      ${m.a ? `<span class="dot" style="background:${m.a.color}"></span>${m.a.name}` : "TBD"}
+      vs ${m.b ? `<span class="dot" style="background:${m.b.color}"></span>${m.b.name}` : "TBD"}
+      ${m.winner ? ` → <span class="winner">${m.winner.name}</span> <span class="note">${m.score}</span>` : ""}
+    </div>`).join("")}`).join("");
+}
+
+function updatePlayBtn() { $("playBtn").textContent = playing ? "⏸ Pause" : "▶ Play"; }
+
+function fmtTime(tick) { return (tick / 10).toFixed(1) + "s"; }
+
+function updatePanels(newEvents) {
+  if (!state) return;
+  $("timeLabel").textContent = fmtTime(state.tick) + " / " + fmtTime(state.durationTicks);
+  if (document.activeElement !== $("scrub")) $("scrub").value = state.tick;
+  state.bots.forEach((b, i) => {
+    const p = $("profit" + i), s = $("stats" + i);
+    if (p) p.textContent = "$" + b.profit.toFixed(2);
+    if (s) s.textContent = `Won ${b.won} auctions · Delivered ${b.delivered} · Energy $${b.energySpent.toFixed(2)}${b.boosting ? " · ⚡BOOSTING" : ""}`;
+  });
+  if (state.lastAuction) {
+    const a = state.lastAuction;
+    const maxBid = Math.max(a.budget, ...a.bids.map(x => x.bid || 0));
+    $("auctionBox").innerHTML =
+      `<div class="note" style="margin-bottom:6px">Order #${a.orderId} · budget $${a.budget} · lowest bid wins</div>` +
+      a.bids.map(x => {
+        const bot = state.bots[x.bot];
+        return `<div class="auction-bid"><span><span class="dot" style="background:${bot.color}"></span>${bot.name}${x.bot === a.winner ? " 👑" : ""}</span>
+          <span class="bar"><i style="width:${x.bid ? (x.bid / maxBid * 100) : 0}%;background:${bot.color}"></i></span>
+          <span>${x.bid === null ? "PASS" : "$" + x.bid.toFixed(2)}</span></div>`;
+      }).join("");
+  }
+  if (newEvents && newEvents.length) {
+    const log = $("eventLog");
+    for (const ev of newEvents) {
+      const div = document.createElement("div");
+      div.className = "ev" + (ev.type === "auction" ? " auction" : ev.type === "delivered" || ev.type === "end" ? " win" : "");
+      div.innerHTML = `<b>[${fmtTime(ev.tick)}]</b> ${ev.text}`;
+      div.title = "Jump replay to this moment";
+      div.addEventListener("click", () => scrubTo(ev.tick));
+      log.appendChild(div);
+      if (ev.type === "auction") beep(660, 0.08);
+      if (ev.type === "delivered") { beep(990, 0.12); floaters.push({bot: ev.bot, text: "+$" + ev.amount.toFixed(2), born: state.tick}); }
+    }
+    while (log.children.length > 140) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+  }
+  drawChart();
+}
+
+function scrubTo(tick) {
+  if (!config || mode === "tourney") return;
+  playing = false; updatePlayBtn();
+  state = C.simulateTo(config, tick);
+  endHandled = state.finished;
+  floaters = [];
+  $("eventLog").innerHTML = "";
+  $("banner").style.display = "none";
+  $("statusBadge").textContent = state.finished ? "MATCH OVER" : "REPLAY @" + fmtTime(tick);
+  if (state.finished) $("hashBadge").textContent = C.hashState(state);
+  render(); updatePanels(state.events.slice(-60));
+  // Rebuild full log labels without duplicating chart work
+  const log = $("eventLog");
+  log.innerHTML = "";
+  for (const ev of state.events) {
+    const div = document.createElement("div");
+    div.className = "ev" + (ev.type === "auction" ? " auction" : ev.type === "delivered" || ev.type === "end" ? " win" : "");
+    div.innerHTML = `<b>[${fmtTime(ev.tick)}]</b> ${ev.text}`;
+    div.addEventListener("click", () => scrubTo(ev.tick));
+    log.appendChild(div);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function drawChart() {
+  const cv = $("chart"), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!state) return;
+  const all = state.history.flat();
+  let min = Math.min(0, ...all), max = Math.max(10, ...all);
+  const pad = (max - min) * 0.12 + 1; min -= pad; max += pad;
+  const X = i => 34 + (i / Math.max(1, state.durationTicks / 5)) * (cv.width - 44);
+  const Y = v => cv.height - 22 - ((v - min) / (max - min)) * (cv.height - 40);
+  ctx.strokeStyle = "#24314f"; ctx.fillStyle = "#93a4c4"; ctx.font = "20px system-ui";
+  ctx.beginPath(); ctx.moveTo(34, Y(0)); ctx.lineTo(cv.width - 10, Y(0)); ctx.stroke();
+  ctx.fillText("$" + Math.round(max), 2, Y(max) + 14);
+  ctx.fillText("$" + Math.round(min), 2, Y(min));
+  state.history.forEach((series, i) => {
+    ctx.strokeStyle = state.bots[i].color; ctx.lineWidth = 3; ctx.beginPath();
+    series.forEach((v, j) => j ? ctx.lineTo(X(j), Y(v)) : ctx.moveTo(X(j), Y(v)));
+    ctx.stroke();
+    ctx.fillStyle = state.bots[i].color;
+    ctx.fillText(state.bots[i].name, X(series.length - 1) - 52, Y(series[series.length - 1]) - 8);
+  });
+}
+
+/* ---------- Arena rendering (visual only; never feeds the sim) ---------- */
+function tileHash(x, y) { let h = (x * 374761393 + y * 668265263) ^ 0x5bf03635; h = Math.imul(h ^ (h >> 13), 1274126177); return ((h ^ (h >> 16)) >>> 0) / 4294967296; }
+function render() {
+  const cv = $("arena"), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < C.H; y++) for (let x = 0; x < C.W; x++) {
+    const px = x * TILE, py = y * TILE;
+    if (C.isRoad(x, y)) {
+      ctx.fillStyle = "#1a2338"; ctx.fillRect(px, py, TILE, TILE);
+      ctx.fillStyle = "#2b3a5c";
+      if (x % 5 === 0 && y % 2 === 0) ctx.fillRect(px + TILE/2 - 2, py + 6, 4, 12);
+      if (y % 4 === 0 && x % 2 === 0) ctx.fillRect(px + 6, py + TILE/2 - 2, 12, 4);
+    } else {
+      const r = tileHash(x, y);
+      if (r < 0.14) { // park
+        ctx.fillStyle = "#14532d"; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = "#22c55e";
+        ctx.beginPath(); ctx.arc(px + 12 + r * 90, py + 14, 7, 0, 7); ctx.arc(px + 26, py + 27, 6, 0, 7); ctx.fill();
+      } else { // building block
+        ctx.fillStyle = ["#232f4d","#27355a","#1f2a47","#2b2f52"][Math.floor(r * 4) % 4];
+        ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+        ctx.fillStyle = "rgba(251,191,36,0.75)";
+        for (let wy = 0; wy < 3; wy++) for (let wx = 0; wx < 3; wx++)
+          if (tileHash(x * 7 + wx, y * 7 + wy) > 0.55) ctx.fillRect(px + 9 + wx * 9, py + 9 + wy * 9, 4, 5);
+      }
+    }
+  }
+  if (!state) return;
+  // depots
+  ctx.font = "bold 11px system-ui"; ctx.textAlign = "center";
+  [[0,8,"DEPOT"],[25,8,"DEPOT"]].forEach(([x,y,t]) => {
+    ctx.fillStyle = "#0ea5e9"; ctx.fillRect(x*TILE+3, y*TILE+3, TILE-6, TILE-6);
+    ctx.fillStyle = "#e0f2fe"; ctx.fillText(t, x*TILE+TILE/2, y*TILE+TILE/2+4);
+  });
+  // active orders
+  for (const o of state.orders) {
+    if (!["assigned","carrying","pending","new"].includes(o.status)) continue;
+    const col = o.assignedTo !== null ? state.bots[o.assignedTo].color : "#fbbf24";
+    const p = o.pickup, d = o.dropoff;
+    ctx.strokeStyle = col; ctx.setLineDash([5,5]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(p.x*TILE+20, p.y*TILE+20); ctx.lineTo(d.x*TILE+20, d.y*TILE+20); ctx.stroke();
+    ctx.setLineDash([]);
+    if (o.status !== "carrying") {
+      ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(p.x*TILE+20, p.y*TILE+20, 11, 0, 7); ctx.fill();
+      ctx.fillStyle = "#451a03"; ctx.fillText("P", p.x*TILE+20, p.y*TILE+24);
+    }
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(d.x*TILE+20, d.y*TILE+6); ctx.lineTo(d.x*TILE+33, d.y*TILE+20);
+    ctx.lineTo(d.x*TILE+20, d.y*TILE+34); ctx.lineTo(d.x*TILE+7, d.y*TILE+20);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#0b1020"; ctx.fillText("D", d.x*TILE+20, d.y*TILE+24);
+    if (o.urgent) { ctx.fillStyle = "#fbbf24"; ctx.fillText("⚡", d.x*TILE+20, d.y*TILE+2); }
+  }
+  // bots
+  for (const bot of state.bots) {
+    const cx = bot.x * TILE + 20, cy = bot.y * TILE + 20;
+    if (bot.path.length) {
+      ctx.strokeStyle = bot.color; ctx.globalAlpha = 0.35; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      bot.path.slice(0, 14).forEach(t => ctx.lineTo(t.x*TILE+20, t.y*TILE+20));
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.ellipse(cx, cy+14, 14, 5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = bot.color;
+    ctx.beginPath(); ctx.roundRect(cx-15, cy-13, 30, 27, 8); ctx.fill();
+    ctx.strokeStyle = "#0b1020"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy-13); ctx.lineTo(cx, cy-21); ctx.stroke();
+    ctx.fillStyle = bot.boosting ? "#fbbf24" : "#e8eefc";
+    ctx.beginPath(); ctx.arc(cx, cy-23, 3.5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#0b1020";
+    ctx.beginPath(); ctx.arc(cx-6, cy-3, 3.4, 0, 7); ctx.arc(cx+6, cy-3, 3.4, 0, 7); ctx.fill();
+    ctx.fillRect(cx-6, cy+5, 12, 3);
+    if (bot.phase === "dropoff") { ctx.fillStyle = "#f59e0b"; ctx.fillRect(cx+9, cy-19, 13, 13); ctx.strokeRect(cx+9, cy-19, 13, 13); }
+    ctx.font = "bold 11px system-ui"; ctx.fillStyle = "#e8eefc";
+    ctx.fillText(bot.name, cx, cy - 30);
+    ctx.fillStyle = bot.color;
+    ctx.fillText("$" + bot.profit.toFixed(0), cx, cy + 30);
+  }
+  // floaters
+  floaters = floaters.filter(f => state.tick - f.born < 26);
+  ctx.font = "bold 15px system-ui";
+  for (const f of floaters) {
+    const bot = state.bots[f.bot], age = state.tick - f.born;
+    ctx.globalAlpha = 1 - age / 26; ctx.fillStyle = "#34d399";
+    ctx.fillText(f.text, bot.x*TILE+20, bot.y*TILE - 26 - age * 1.1);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = "left";
+}
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (lastTs === null) lastTs = ts;
+  const dt = Math.min(250, ts - lastTs); lastTs = ts;
+  if (playing && state && !state.finished) {
+    acc += dt * speedMult;
+    let newEvents = [];
+    while (acc >= C.TICK_MS && !state.finished) { newEvents = newEvents.concat(C.stepMatch(state)); acc -= C.TICK_MS; }
+    if (newEvents.length || acc >= 0) { render(); updatePanels(newEvents); }
+    if (state.finished) onMatchEnd();
+  }
+}
+
+/* ---------- Controls ---------- */
+$("startBtn").addEventListener("click", () => mode === "duel" ? startDuel() : startTourney());
+$("playBtn").addEventListener("click", () => {
+  if (!state) { mode === "duel" ? startDuel() : startTourney(); return; }
+  if (state.finished && mode === "duel") { scrubTo(0); playing = true; }
+  else playing = !playing;
+  updatePlayBtn();
+});
+$("restartBtn").addEventListener("click", () => { if (config) { scrubTo(0); playing = true; updatePlayBtn(); } });
+$("scrub").addEventListener("input", e => scrubTo(+e.target.value));
+$("speedSel").addEventListener("change", e => speedMult = +e.target.value);
+$("randomSeedBtn").addEventListener("click", () => $("seedInput").value = Math.floor(Math.random() * 900000000) + 1);
+$("soundBtn").addEventListener("click", () => { soundOn = !soundOn; $("soundBtn").textContent = soundOn ? "🔊 Sound On" : "🔇 Sound Off"; if (soundOn) beep(880, 0.1); });
+$("modeDuel").addEventListener("click", () => setMode("duel"));
+$("modeTourney").addEventListener("click", () => setMode("tourney"));
+function setMode(m) {
+  mode = m;
+  $("modeDuel").classList.toggle("active", m === "duel");
+  $("modeTourney").classList.toggle("active", m === "tourney");
+  $("bracketCard").style.display = m === "tourney" ? "block" : "none";
+  $("botsCard").style.display = m === "tourney" ? "none" : "block";
+  $("startBtn").textContent = m === "duel" ? "Start Match" : "Start Tournament";
+  $("setupNote").textContent = m === "tourney"
+    ? "8 preset bots, single elimination. Each match seed derives from your base seed — the whole bracket replays identically."
+    : "Strategy sliders apply to the next match. Aggression = bid lower to win more jobs. Speed = faster motor, pricier energy. Risk = wilder bids + deadline boosts.";
+}
+$("verifyBtn").addEventListener("click", () => {
+  const cfg = config || currentConfig(duelBots, parseInt($("seedInput").value, 10) || 1, +$("durationSel").value);
+  const r1 = C.runMatch(cfg), r2 = C.runMatch(cfg);
+  const same = r1.hash === r2.hash && JSON.stringify(r1.events) === JSON.stringify(r2.events);
+  $("hashBadge").textContent = r1.hash;
+  $("verifyBadge").style.display = same ? "inline-block" : "none";
+  $("verifyBadge").innerHTML = same
+    ? `DETERMINISM <b>✓ VERIFIED ×2 RUNS</b>` : `DETERMINISM <b>✗ MISMATCH</b>`;
+  showBanner(same
+    ? `✓ Determinism verified: two independent runs of seed ${cfg.seed} produced identical ${r1.events.length} events, hash ${r1.hash}, winner ${cfg.bots[r1.winner].name}.`
+    : "✗ Hash mismatch — this should never happen.");
+});
+$("monteBtn").addEventListener("click", () => {
+  const base = parseInt($("seedInput").value, 10) || 1;
+  let wins = [0, 0], profit = [0, 0];
+  for (let i = 0; i < 24; i++) {
+    const r = C.runMatch(currentConfig(duelBots, base + i * 7919, +$("durationSel").value));
+    wins[r.winner]++; profit[0] += r.state.bots[0].profit; profit[1] += r.state.bots[1].profit;
+  }
+  $("monteResult").textContent =
+    `${duelBots[0].name} wins ${wins[0]}/24 (avg $${(profit[0]/24).toFixed(2)}) · ${duelBots[1].name} wins ${wins[1]}/24 (avg $${(profit[1]/24).toFixed(2)})`;
+});
+
+botPanels();
+loadMatch(currentConfig(duelBots, parseInt($("seedInput").value, 10) || 1, 900), false);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
